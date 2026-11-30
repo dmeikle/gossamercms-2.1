@@ -41,4 +41,25 @@ public final class CachePaths {
         }
         return rest.isEmpty() ? "/" : rest.toString();
     }
+
+    /**
+     * Path portion of a cache key. The key starts with the method and path, then an optional
+     * query string and header lines.
+     */
+    public static String pathFromCacheKey(String key) {
+        if (key == null || key.isBlank()) {
+            return "/";
+        }
+        int space = key.indexOf(' ');
+        String rest = space < 0 ? key : key.substring(space + 1);
+        int newline = rest.indexOf('\n');
+        if (newline >= 0) {
+            rest = rest.substring(0, newline);
+        }
+        int query = rest.indexOf('?');
+        if (query >= 0) {
+            rest = rest.substring(0, query);
+        }
+        return rest.isEmpty() ? "/" : rest;
+    }
 }

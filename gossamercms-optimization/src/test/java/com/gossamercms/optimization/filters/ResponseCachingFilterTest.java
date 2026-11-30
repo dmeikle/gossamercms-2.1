@@ -205,6 +205,80 @@ class ResponseCachingFilterTest {
     }
 
     @Test
+    void cmsPageUnderTheApiContextPathUsesThePagesRule() throws Exception {
+        CacheProperties properties = properties();
+        properties.setConfigLocations(List.of("classpath:caching/cms/*.yaml"));
+        filter = new ResponseCachingFilter(
+                properties,
+                new DefaultResponseCacheService(),
+                new EtagGenerator(),
+                cache,
+                CacheModuleCatalog.load(properties)
+        );
+        chain = new RecordingChain();
+
+        MockHttpServletResponse first = invokeInContext("/api1.0", "/cms/pages/home", null);
+        invokeInContext("/api1.0", "/cms/pages/home", "Bearer alice");
+        MockHttpServletResponse shared = invokeInContext("/api1.0", "/cms/pages/home", "Bearer bob");
+        MockHttpServletResponse preview = invokeInContext("/api1.0", "/cms/pages/preview/1", "Bearer alice");
+
+        assertEquals(2, chain.calls);
+        assertTrue(first.getHeader(HttpHeaders.CACHE_CONTROL).contains("max-age=300"));
+        assertEquals("{\"ok\":true}", shared.getContentAsString());
+        assertTrue(preview.getHeader(HttpHeaders.CACHE_CONTROL).contains("max-age=15"));
+    }
+
+    @Test
+    void successfulWriteRemovesTheMatchingCacheKey() throws Exception {
+        CacheProperties properties = properties();
+        properties.setConfigLocations(List.of("classpath:caching/cms/*.yaml"));
+        filter = new ResponseCachingFilter(
+                properties,
+                new DefaultResponseCacheService(),
+                new EtagGenerator(),
+                cache,
+                CacheModuleCatalog.load(properties)
+        );
+        chain = new RecordingChain();
+
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+        invokeInContext("GET", "/api1.0", "/cms/pages/home", null, "draft=1");
+        invokeInContext("/api1.0", "/cms/pages/other", null);
+        invokeInContext("/api1.0", "/cms/pages/menu", null);
+        assertEquals(4, chain.calls);
+
+        invokeInContext("PUT", "/api1.0", "/cms/pages/home", null);
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+        invokeInContext("GET", "/api1.0", "/cms/pages/home", null, "draft=1");
+        invokeInContext("/api1.0", "/cms/pages/menu", null);
+        invokeInContext("/api1.0", "/cms/pages/other", null);
+
+        assertEquals(8, chain.calls);
+    }
+
+    @Test
+    void failedWriteLeavesTheCacheEntry() throws Exception {
+        CacheProperties properties = properties();
+        properties.setConfigLocations(List.of("classpath:caching/cms/*.yaml"));
+        filter = new ResponseCachingFilter(
+                properties,
+                new DefaultResponseCacheService(),
+                new EtagGenerator(),
+                cache,
+                CacheModuleCatalog.load(properties)
+        );
+        chain = new RecordingChain();
+
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+        chain.status = 500;
+        invokeInContext("PUT", "/api1.0", "/cms/pages/home", null);
+        chain.status = 200;
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+
+        assertEquals(2, chain.calls);
+    }
+
+    @Test
     void versionedApiPrefixAndModuleSubfoldersAreIgnoredWhenMatching() throws Exception {
         CacheProperties properties = properties();
         properties.setConfigLocations(List.of("classpath:caching/*.yaml"));
@@ -296,6 +370,38 @@ class ResponseCachingFilterTest {
         return response;
     }
 
+    private MockHttpServletResponse invokeInContext(String contextPath, String path, String authorization)
+            throws ServletException, IOException {
+        return invokeInContext("GET", contextPath, path, authorization);
+    }
+
+    private MockHttpServletResponse invokeInContext(
+            String method,
+            String contextPath,
+            String path,
+            String authorization
+    ) throws ServletException, IOException {
+        return invokeInContext(method, contextPath, path, authorization, null);
+    }
+
+    private MockHttpServletResponse invokeInContext(
+            String method,
+            String contextPath,
+            String path,
+            String authorization,
+            String query
+    ) throws ServletException, IOException {
+        MockHttpServletRequest request = request(method, path, query);
+        request.setContextPath(contextPath);
+        request.setRequestURI(contextPath + path);
+        if (authorization != null) {
+            request.addHeader(HttpHeaders.AUTHORIZATION, authorization);
+        }
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        return response;
+    }
+
     private MockHttpServletRequest request(String method, String path, String query) {
         MockHttpServletRequest request = new MockHttpServletRequest(method, path);
         request.setRequestURI(path);
@@ -346,13 +452,14 @@ class ResponseCachingFilterTest {
 
     private static final class RecordingChain implements FilterChain {
         private int calls;
+        private int status = 200;
         private String cacheControl;
 
         @Override
         public void doFilter(ServletRequest request, ServletResponse response) throws IOException {
             calls++;
             HttpServletResponse http = (HttpServletResponse) response;
-            http.setStatus(200);
+            http.setStatus(status);
             http.setContentType("application/json");
             if (cacheControl != null) {
                 http.setHeader(HttpHeaders.CACHE_CONTROL, cacheControl);

@@ -1,0 +1,14 @@
+name: pages
+match: /api/cms/pages/**
+paths:
+  - pattern: /api/cms/pages/preview/**
+    max-age: 15s
+    expire-after-write: 15s
+  - pattern: /api/cms/pages/**
+    max-age: 5m
+    expire-after-write: 10m
+invalidate-on:
+  - methods: [POST, PUT, DELETE]
+    pattern: /api/cms/pages/**
+    evict:
+      - /api/cms/pages/menu

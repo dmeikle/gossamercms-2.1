@@ -77,24 +77,10 @@ public final class CacheModuleCatalog {
     }
 
     public CacheRuleLookup lookup(String requestPath) {
-        String path = CachePaths.withoutApiVersion(requestPath);
-        List<LoadedModule> matches = new ArrayList<>();
-        for (LoadedModule module : modules) {
-            if (CachePaths.matches(pathMatcher, module.match(), requestPath)) {
-                matches.add(module);
-            }
-        }
-        if (matches.isEmpty()) {
+        LoadedModule selected = selectModule(requestPath);
+        if (selected == null) {
             return CacheRuleLookup.none();
         }
-
-        matches.sort(Comparator
-                .comparing(
-                        (LoadedModule module) -> CachePaths.withoutApiVersion(module.match()),
-                        pathMatcher.getPatternComparator(path)
-                )
-                .thenComparingInt(LoadedModule::order));
-        LoadedModule selected = matches.get(0);
         for (CacheProperties.Path rule : selected.paths()) {
             if (rule != null
                     && rule.getPattern() != null
@@ -104,6 +90,58 @@ public final class CacheModuleCatalog {
             }
         }
         return CacheRuleLookup.unlisted();
+    }
+
+    public List<CacheInvalidation> invalidationsFor(String method, String requestPath) {
+        LoadedModule selected = selectModule(requestPath);
+        if (selected == null || method == null) {
+            return List.of();
+        }
+        List<CacheInvalidation> matches = new ArrayList<>();
+        for (CacheInvalidation rule : selected.invalidations()) {
+            if (rule == null || rule.getPattern() == null || rule.getPattern().isBlank()) {
+                continue;
+            }
+            if (!methodMatches(rule, method)) {
+                continue;
+            }
+            if (CachePaths.matches(pathMatcher, rule.getPattern(), requestPath)) {
+                matches.add(rule);
+            }
+        }
+        return matches;
+    }
+
+    private LoadedModule selectModule(String requestPath) {
+        String path = CachePaths.withoutApiVersion(requestPath);
+        List<LoadedModule> matches = new ArrayList<>();
+        for (LoadedModule module : modules) {
+            if (CachePaths.matches(pathMatcher, module.match(), requestPath)) {
+                matches.add(module);
+            }
+        }
+        if (matches.isEmpty()) {
+            return null;
+        }
+        matches.sort(Comparator
+                .comparing(
+                        (LoadedModule module) -> CachePaths.withoutApiVersion(module.match()),
+                        pathMatcher.getPatternComparator(path)
+                )
+                .thenComparingInt(LoadedModule::order));
+        return matches.get(0);
+    }
+
+    private static boolean methodMatches(CacheInvalidation rule, String method) {
+        if (rule.getMethods() == null) {
+            return false;
+        }
+        for (String candidate : rule.getMethods()) {
+            if (candidate != null && candidate.equalsIgnoreCase(method)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<Resource> resolve(String location, ResourcePatternResolver resolver, boolean required) {
@@ -169,8 +207,11 @@ public final class CacheModuleCatalog {
         }
 
         List<CacheProperties.Path> paths = file.getPaths() == null ? List.of() : List.copyOf(file.getPaths());
+        List<CacheInvalidation> invalidations = file.getInvalidateOn() == null
+                ? List.of()
+                : List.copyOf(file.getInvalidateOn());
         log.debug("Cache module '{}' matches {} ({} endpoint rule(s))", file.getName(), file.getMatch(), paths.size());
-        return new LoadedModule(order, file.getName(), file.getMatch(), paths);
+        return new LoadedModule(order, file.getName(), file.getMatch(), paths, invalidations);
     }
 
     private static String filename(Resource resource) {
@@ -186,6 +227,12 @@ public final class CacheModuleCatalog {
         }
     }
 
-    private record LoadedModule(int order, String name, String match, List<CacheProperties.Path> paths) {
+    private record LoadedModule(
+            int order,
+            String name,
+            String match,
+            List<CacheProperties.Path> paths,
+            List<CacheInvalidation> invalidations
+    ) {
     }
 }

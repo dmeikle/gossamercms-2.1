@@ -1,6 +1,7 @@
 package com.gossamercms.optimization.filters;
 
 import com.gossamercms.optimization.caching.ApplicationResponseCache;
+import com.gossamercms.optimization.caching.CacheInvalidation;
 import com.gossamercms.optimization.caching.CacheModuleCatalog;
 import com.gossamercms.optimization.caching.CachePaths;
 import com.gossamercms.optimization.caching.CacheProperties;
@@ -38,7 +39,7 @@ public class ResponseCachingFilter extends OncePerRequestFilter {
 
     static final int MAX_CACHED_BODY_BYTES = 1024 * 1024;
 
-    private static final String VARY = "Accept, Accept-Language, Authorization";
+    private static final String VARY = "Accept, Accept-Language";
 
     private final CacheProperties properties;
     private final ResponseCacheService responseCacheService;
@@ -77,13 +78,18 @@ public class ResponseCachingFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        if (!properties.isEnabled() || !isSafeMethod(request)) {
+        if (!properties.isEnabled()) {
             filterChain.doFilter(request, response);
+            return;
+        }
+        if (!isSafeMethod(request)) {
+            filterChain.doFilter(request, response);
+            invalidateAfterWrite(request, response);
             return;
         }
 
         String path = pathWithinApplication(request);
-        if (isNoStore(request, path)) {
+        if (isNoStorePath(path)) {
             if (httpEnabled()) {
                 responseCacheService.applyNoCache(response);
             }
@@ -97,6 +103,16 @@ public class ResponseCachingFilter extends OncePerRequestFilter {
             return;
         }
         CacheProperties.Path rule = decision.rule();
+
+        // Listed endpoints are public pages, so every caller shares one entry.
+        // A token only blocks caching when the endpoint has no cache rule.
+        if (rule == null && isCallerSpecific(request)) {
+            if (httpEnabled()) {
+                responseCacheService.applyNoCache(response);
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         if (httpEnabled() && !response.containsHeader(HttpHeaders.CACHE_CONTROL)) {
             CacheProperties.Http http = properties.getHttp();
@@ -173,6 +189,46 @@ public class ResponseCachingFilter extends OncePerRequestFilter {
         }
 
         wrapper.copyBodyToResponse();
+    }
+
+    private void invalidateAfterWrite(HttpServletRequest request, HttpServletResponse response) {
+        if (!applicationEnabled() || moduleCatalog == null || moduleCatalog.isEmpty()) {
+            return;
+        }
+        int status = response.getStatus();
+        if (status < 200 || status >= 300) {
+            return;
+        }
+
+        String path = pathWithinApplication(request);
+        List<CacheInvalidation> rules = moduleCatalog.invalidationsFor(request.getMethod(), path);
+        if (rules.isEmpty()) {
+            return;
+        }
+
+        applicationCache.evictWhere(key -> {
+            String cachedPath = CachePaths.pathFromCacheKey(key);
+            for (CacheInvalidation rule : rules) {
+                if (samePath(cachedPath, path)) {
+                    return true;
+                }
+                List<String> evict = rule.getEvict();
+                if (evict == null) {
+                    continue;
+                }
+                for (String pattern : evict) {
+                    if (pattern != null && !pattern.isBlank()
+                            && CachePaths.matches(pathMatcher, pattern, cachedPath)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+    }
+
+    private boolean samePath(String cachedPath, String requestPath) {
+        return CachePaths.withoutApiVersion(cachedPath).equals(CachePaths.withoutApiVersion(requestPath));
     }
 
     private void writeCached(
@@ -353,14 +409,7 @@ public class ResponseCachingFilter extends OncePerRequestFilter {
         return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
     }
 
-    private boolean isNoStore(HttpServletRequest request, String path) {
-        if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) {
-            return true;
-        }
-        if (request.getSession(false) != null) {
-            return true;
-        }
-
+    private boolean isNoStorePath(String path) {
         List<String> patterns = properties.getHttp() == null
                 ? List.of()
                 : properties.getHttp().getNoStorePaths();
@@ -373,6 +422,11 @@ public class ResponseCachingFilter extends OncePerRequestFilter {
             }
         }
         return false;
+    }
+
+    private boolean isCallerSpecific(HttpServletRequest request) {
+        return request.getHeader(HttpHeaders.AUTHORIZATION) != null
+                || request.getSession(false) != null;
     }
 
     private boolean httpEnabled() {

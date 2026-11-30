@@ -8,6 +8,7 @@ import com.github.benmanes.caffeine.cache.stats.CacheStats;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * In-process store of controller responses. A hit is returned before the controller runs.
@@ -49,6 +50,10 @@ public final class ApplicationResponseCache {
             return;
         }
         cache.put(key, response);
+    }
+
+    public void evictWhere(Predicate<String> keyPredicate) {
+        cache.asMap().keySet().removeIf(keyPredicate::test);
     }
 
     public CacheStats stats() {

@@ -17,4 +17,6 @@ public class CacheModuleFile {
     private String match;
 
     private List<CacheProperties.Path> paths = new ArrayList<>();
+
+    private List<CacheInvalidation> invalidateOn = new ArrayList<>();
 }
