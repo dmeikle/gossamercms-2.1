@@ -257,6 +257,31 @@ class ResponseCachingFilterTest {
     }
 
     @Test
+    void bulkSectionItemSaveEvictsCachedPublicPages() throws Exception {
+        CacheProperties properties = properties();
+        properties.setConfigLocations(List.of("classpath:caching/cms/*.yaml"));
+        filter = new ResponseCachingFilter(
+                properties,
+                new DefaultResponseCacheService(),
+                new EtagGenerator(),
+                cache,
+                CacheModuleCatalog.load(properties)
+        );
+        chain = new RecordingChain();
+
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+        invokeInContext("/api1.0", "/cms/pages/other", null);
+        assertEquals(2, chain.calls);
+
+        invokeInContext("POST", "/api1.0", "/admin/cms/page-section-items/bulk", "Bearer editor");
+        invokeInContext("/api1.0", "/cms/pages/home", null);
+        invokeInContext("/api1.0", "/cms/pages/other", null);
+
+        assertEquals(5, chain.calls);
+    }
+
+    @Test
     void failedWriteLeavesTheCacheEntry() throws Exception {
         CacheProperties properties = properties();
         properties.setConfigLocations(List.of("classpath:caching/cms/*.yaml"));

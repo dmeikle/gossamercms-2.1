@@ -1,0 +1,8 @@
+name: page-writes
+match: /admin/cms/page*/**
+
+invalidate-on:
+  - methods: [POST, PUT, PATCH, DELETE]
+    pattern: /admin/cms/page*/**
+    evict:
+      - /cms/pages/**
