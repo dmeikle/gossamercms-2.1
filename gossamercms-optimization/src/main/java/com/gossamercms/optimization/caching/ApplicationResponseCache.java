@@ -56,6 +56,17 @@ public final class ApplicationResponseCache {
         cache.asMap().keySet().removeIf(keyPredicate::test);
     }
 
+    /**
+     * Drops every stored response. Used after a database change that never
+     * passed through the response filter, such as a SQL script.
+     */
+    public long clear() {
+        long entries = cache.estimatedSize();
+        cache.invalidateAll();
+        cache.cleanUp();
+        return entries;
+    }
+
     public CacheStats stats() {
         return cache.stats();
     }

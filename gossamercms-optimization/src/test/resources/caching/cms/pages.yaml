@@ -12,3 +12,7 @@ invalidate-on:
     pattern: /api/cms/pages/**
     evict:
       - /api/cms/pages/menu
+  - methods: [POST, PUT, PATCH, DELETE]
+    pattern: /admin/cms/page*/**
+    evict:
+      - /cms/pages/**

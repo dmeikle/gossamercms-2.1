@@ -93,20 +93,21 @@ public final class CacheModuleCatalog {
     }
 
     public List<CacheInvalidation> invalidationsFor(String method, String requestPath) {
-        LoadedModule selected = selectModule(requestPath);
-        if (selected == null || method == null) {
+        if (method == null) {
             return List.of();
         }
         List<CacheInvalidation> matches = new ArrayList<>();
-        for (CacheInvalidation rule : selected.invalidations()) {
-            if (rule == null || rule.getPattern() == null || rule.getPattern().isBlank()) {
-                continue;
-            }
-            if (!methodMatches(rule, method)) {
-                continue;
-            }
-            if (CachePaths.matches(pathMatcher, rule.getPattern(), requestPath)) {
-                matches.add(rule);
+        for (LoadedModule module : modules) {
+            for (CacheInvalidation rule : module.invalidations()) {
+                if (rule == null || rule.getPattern() == null || rule.getPattern().isBlank()) {
+                    continue;
+                }
+                if (!methodMatches(rule, method)) {
+                    continue;
+                }
+                if (CachePaths.matches(pathMatcher, rule.getPattern(), requestPath)) {
+                    matches.add(rule);
+                }
             }
         }
         return matches;
