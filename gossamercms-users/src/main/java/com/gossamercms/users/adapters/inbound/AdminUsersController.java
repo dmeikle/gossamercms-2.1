@@ -1,20 +1,20 @@
 package com.gossamercms.users.adapters.inbound;
 
+import com.gossamercms.mvc.annotations.CurrentUser;
 import com.gossamercms.mvc.controllers.BaseController;
 import com.gossamercms.mvc.data.ListResultset;
 import com.gossamercms.mvc.data.QueryOptions;
 import com.gossamercms.mvc.http.ApiResponse;
 import com.gossamercms.mvc.http.ResponseBuilder;
+import com.gossamercms.security.jwt.JwtUser;
 import com.gossamercms.users.api.*;
 import com.gossamercms.users.api.UserDirectoryDto;
+import com.gossamercms.users.api.requests.UpdateUserDetailsRequest;
 import com.gossamercms.users.api.requests.UserRequest;
 import com.gossamercms.users.api.responses.UserDetailsResponse;
 import com.gossamercms.users.api.responses.UserResponse;
 import com.gossamercms.users.api.responses.VerifyUserExistsResponse;
-import com.gossamercms.users.handlers.UserAddressesHandler;
-import com.gossamercms.users.handlers.UserContextsHandler;
-import com.gossamercms.users.handlers.UserTelephonesHandler;
-import com.gossamercms.users.handlers.UsersHandler;
+import com.gossamercms.users.handlers.*;
 import com.gossamercms.users.domain.User;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,18 +28,21 @@ import java.util.concurrent.Executors;
 @RequestMapping("/admin/users")
 public class AdminUsersController extends BaseController<User, UserDto, UserRequest, UserResponse, UserResponse> {
 
-    private  UserTelephonesHandler telephonesHandler;
-    private UserAddressesHandler userAddressesHandler;
-    private UserContextsHandler userContextsHandler;
+    private final UserTelephonesHandler telephonesHandler;
+    private final UserAddressesHandler userAddressesHandler;
+    private final UserContextsHandler userContextsHandler;
+    private final UserUpdateHandler userUpdateHandler;
 
     public AdminUsersController(UsersHandler handler,
                                 UserTelephonesHandler telephonesHandler,
                                 UserAddressesHandler userAddressesHandler,
-                                UserContextsHandler userContextsHandler) {
+                                UserContextsHandler userContextsHandler,
+                                UserUpdateHandler userUpdateHandler) {
         super(handler, UserResponse.class);
         this.telephonesHandler = telephonesHandler;
         this.userAddressesHandler = userAddressesHandler;
         this.userContextsHandler = userContextsHandler;
+        this.userUpdateHandler = userUpdateHandler;
     }
 
     @GetMapping("/list-all")
@@ -84,6 +87,42 @@ public class AdminUsersController extends BaseController<User, UserDto, UserRequ
 
     @GetMapping("/{user}/detailed")
     public UserDetailsResponse getDetailed(@PathVariable("user") UserDto user) {
+        return loadDetails(user);
+    }
+
+    @GetMapping("check-exists")
+    public ApiResponse<VerifyUserExistsResponse> checkExists(@RequestParam("email") String email) {
+        return ApiResponse.ok(((UsersHandler) handler).verifyUserExists(email));
+    }
+
+    @Override
+    protected UserDto toDto(UserRequest request) {
+        return UserDto.builder()
+                .firstname(request.getFirstname())
+                .lastname(request.getLastname())
+                .build();
+    }
+
+    @Override
+    protected UserResponse toResponse(UserDto dto) {
+        return UserResponse.builder()
+                .id(dto.getId())
+                .email(dto.getEmail())
+                .firstname(dto.getFirstname())
+                .lastname(dto.getLastname())
+                .status(dto.getStatus())
+                .ipAddress(dto.getIpAddress())
+                .createdAt(dto.getCreatedAt())
+                .build();
+    }
+
+    @PutMapping("/{user}/update")
+    public UserDetailsResponse updateUserDetails(@CurrentUser JwtUser jwtUser, @RequestBody UpdateUserDetailsRequest request, @PathVariable("user") UserDto user) {
+        userUpdateHandler.handle(jwtUser, user, request);
+        return loadDetails(user);
+    }
+
+    private UserDetailsResponse loadDetails(UserDto user) {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             CompletableFuture<UserDetailDto> userDetailFuture =
                     CompletableFuture.supplyAsync(
@@ -121,65 +160,18 @@ public class AdminUsersController extends BaseController<User, UserDto, UserRequ
                     );
 
             CompletableFuture.allOf(
+                    userDetailFuture,
                     telephoneFuture,
                     addressesFuture,
                     contextsFuture
             ).join();
 
-        return new UserDetailsResponse(
-                userDetailFuture.join(),
-                telephoneFuture.join(),
-                addressesFuture.join(),
-                contextsFuture.join()
-        );
-    }
-//        UserDetailDto userDetailFuture = ((UsersHandler) handler).getUserDetail(user.getId());
-//        UserTelephoneDto telephoneFuture =telephonesHandler.get(Map.of("userId", user.getId()));
-//        List<AddressDto> addressesFuture = userAddressesHandler.getAll(
-//                                    QueryOptions.builder()
-//                                            .page(1)
-//                                            .filters(Map.of("userId", user.getId()))
-//                                            .build()
-//                            ).list();
-//        List<UserContextDetailDto> contextsFuture = userContextsHandler.getDetailed(
-//                                    QueryOptions.builder()
-//                                            .page(1)
-//                                            .filters(Map.of("userId", user.getId()))
-//                                            .build()
-//                            ).list();
-//
-//            return new UserDetailsResponse(
-//                    userDetailFuture,
-//                    telephoneFuture,
-//                    addressesFuture,
-//                    contextsFuture
-//            );
-
-    }
-
-    @GetMapping("check-exists")
-    public ApiResponse<VerifyUserExistsResponse> checkExists(@RequestParam("email") String email) {
-        return ApiResponse.ok(((UsersHandler) handler).verifyUserExists(email));
-    }
-
-    @Override
-    protected UserDto toDto(UserRequest request) {
-        return UserDto.builder()
-                .firstname(request.getFirstname())
-                .lastname(request.getLastname())
-                .build();
-    }
-
-    @Override
-    protected UserResponse toResponse(UserDto dto) {
-        return UserResponse.builder()
-                .id(dto.getId())
-                .email(dto.getEmail())
-                .firstname(dto.getFirstname())
-                .lastname(dto.getLastname())
-                .status(dto.getStatus())
-                .ipAddress(dto.getIpAddress())
-                .createdAt(dto.getCreatedAt())
-                .build();
+            return new UserDetailsResponse(
+                    userDetailFuture.join(),
+                    telephoneFuture.join(),
+                    addressesFuture.join(),
+                    contextsFuture.join()
+            );
+        }
     }
 }

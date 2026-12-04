@@ -1,6 +1,7 @@
 package com.gossamercms.users.api;
 
 import com.gossamercms.mvc.data.DtoWithId;
+import com.gossamercms.users.domain.User;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -23,10 +24,27 @@ public class UserDto implements DtoWithId {
     private String status;
     private String ipAddress;
     private Instant createdAt;
+    private Instant updatedAt;
+    private Instant deletedAt;
+    private UUID updatedBy;
+    private UUID deletedBy;
 
     @Override
     public UUID getId() {
         return id;
+    }
+
+    public User toEntity() {
+        return User.builder()
+                .id(id)
+                .firstname(firstname)
+                .lastname(lastname)
+                .status(status)
+                .ipAddress(ipAddress)
+                .createdAt(createdAt)
+                .updatedAt(updatedAt)
+                .updatedBy(updatedBy)
+                .build();
     }
 
     public Map<String, Object> toClaims() {

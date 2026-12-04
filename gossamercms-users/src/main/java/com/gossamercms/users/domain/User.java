@@ -23,6 +23,10 @@ public class User implements BaseModel {
     private String status;
     private String ipAddress;
     private Instant createdAt;
+    private Instant updatedAt;
+    private Instant deletedAt;
+    private UUID updatedBy;
+    private UUID deletedBy;
 
     public static final ModelMeta META = ModelMeta.builder()
             .table("users")
@@ -33,6 +37,10 @@ public class User implements BaseModel {
             .column("status", String.class, 20)
             .column("ipAddress", String.class, 15)
             .column("createdAt", Instant.class)
+            .column("updatedAt", Instant.class)
+            .column("deletedAt", Instant.class)
+            .column("updatedBy", UUID.class)
+            .column("deletedBy", UUID.class)
             .defaultSort("createdAt DESC")
             .build();
 
@@ -60,6 +68,8 @@ public class User implements BaseModel {
                 .status(status)
                 .ipAddress(ipAddress)
                 .createdAt(createdAt)
+                .updatedAt(updatedAt)
+                .updatedBy(updatedBy)
                 .build();
     }
 
