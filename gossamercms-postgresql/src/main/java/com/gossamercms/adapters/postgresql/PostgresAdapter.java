@@ -651,7 +651,19 @@ public class PostgresAdapter implements DataSourceAdapter {
                         }
 
                     }
+                    case NOT_EQUALS -> {
 
+                        if (parameter.endsWith("Id") && isUuid(filter.value())) {
+                            clauses.add(
+                                    filter.prefix() + column + " <> CAST(:" + parameter + " AS UUID)"
+                            );
+                        } else {
+                            clauses.add(
+                                    filter.prefix() + column + " <> :" + parameter
+                            );
+                        }
+
+                    }
 
                     case LIKE ->
                             clauses.add(
@@ -716,7 +728,10 @@ public class PostgresAdapter implements DataSourceAdapter {
                         clauses.add(
                                 filter.prefix() + column + "::date = CAST(:"+parameter + " AS date)"
                         );
-
+                    case NOT_EQUALS_DATE ->
+                            clauses.add(
+                                    filter.prefix() + column + "::date <> CAST(:" + parameter + " AS date)"
+                            );
                     case GREATER_THAN_DATE ->
                         clauses.add(
                                 filter.prefix() + column + "::date > CAST(:"+parameter + " AS date)"
